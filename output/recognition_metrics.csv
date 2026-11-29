@@ -1,0 +1,9 @@
+Student,Support,Precision,Recall,F1_Score,Accuracy_%
+NA04_Teja,5,1.0,1.0,1.0,100.0
+NA05_Anish,5,1.0,1.0,1.0,100.0
+NA06_Venkat,5,1.0,1.0,1.0,100.0
+NA10_Yodha,5,1.0,1.0,1.0,100.0
+NA13_Praveen,5,1.0,1.0,1.0,100.0
+NA14_Akhil,5,1.0,1.0,1.0,100.0
+NA15_Mohit,5,1.0,1.0,1.0,100.0
+Overall / Macro Avg,35,1.0,1.0,1.0,100.0
