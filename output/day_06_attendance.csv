@@ -1,0 +1,8 @@
+Student,Status,First_Seen,Last_Seen,Confidence,Matched_Frames
+NA04_Teja,Present,00:00,00:07,0.816,30
+NA05_Anish,Present,00:00,00:07,0.763,30
+NA06_Venkat,Present,00:00,00:07,0.675,30
+NA10_Yodha,Present,00:00,00:07,0.744,30
+NA13_Praveen,Present,00:00,00:07,0.813,29
+NA14_Akhil,Present,00:00,00:07,0.72,25
+NA15_Mohit,Present,00:00,00:07,0.838,30

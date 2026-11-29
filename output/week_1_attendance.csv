@@ -1,0 +1,8 @@
+Student,day_01,day_02,day_03,day_04,day_05,Present_Days,Processed_Days,Attendance_%,Alert
+NA04_Teja,Absent,Absent,Present,Present,Present,3,5,60.0,LOW (<75%)
+NA05_Anish,Present,Present,Present,Present,Present,5,5,100.0,OK
+NA06_Venkat,Absent,Present,Present,Present,Present,4,5,80.0,OK
+NA10_Yodha,Present,Present,Present,Present,Present,5,5,100.0,OK
+NA13_Praveen,Present,Absent,Present,Present,Present,4,5,80.0,OK
+NA14_Akhil,Absent,Present,Present,Present,Present,4,5,80.0,OK
+NA15_Mohit,Absent,Present,Present,Present,Present,4,5,80.0,OK
