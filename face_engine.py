@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import List, Literal
 
@@ -37,35 +36,36 @@ def _align_face_by_eyes(
     left_eye: tuple[float, float] | None,
     output_size: tuple[int, int] = (112, 112),
 ) -> np.ndarray:
-    """Rotate and crop a face region using eye coordinates for ArcFace input."""
+    """Align and crop a face region to ArcFace 112x112 eye coordinates."""
+    if right_eye is not None and left_eye is not None:
+        # Standard ArcFace 112x112 reference eye coordinates
+        ref_right_eye = np.array([38.2946, 51.6963], dtype=np.float32)
+        ref_left_eye = np.array([73.5318, 51.5014], dtype=np.float32)
+
+        src_pts = np.array([right_eye, left_eye], dtype=np.float32)
+        dst_pts = np.array([ref_right_eye, ref_left_eye], dtype=np.float32)
+
+        if output_size != (112, 112):
+            dst_pts[:, 0] *= output_size[0] / 112.0
+            dst_pts[:, 1] *= output_size[1] / 112.0
+
+        mat, _ = cv2.estimateAffinePartial2D(src_pts, dst_pts, method=cv2.LMEDS)
+        if mat is not None:
+            return cv2.warpAffine(
+                frame_bgr,
+                mat,
+                output_size,
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+
     h, w = frame_bgr.shape[:2]
     x1, y1, x2, y2 = bbox
-    pad_w = int((x2 - x1) * 0.15)
-    pad_h = int((y2 - y1) * 0.15)
-    cx1 = max(0, x1 - pad_w)
-    cy1 = max(0, y1 - pad_h)
-    cx2 = min(w, x2 + pad_w)
-    cy2 = min(h, y2 + pad_h)
-
+    cx1, cy1 = max(0, x1), max(0, y1)
+    cx2, cy2 = min(w, x2), min(h, y2)
     crop = frame_bgr[cy1:cy2, cx1:cx2]
     if crop.size == 0:
         return np.zeros((output_size[1], output_size[0], 3), dtype=np.uint8)
-
-    if right_eye is not None and left_eye is not None:
-        # MediaPipe reports subject's right_eye (viewer's left) and left_eye (viewer's right)
-        dx = left_eye[0] - right_eye[0]
-        dy = left_eye[1] - right_eye[1]
-        angle = math.degrees(math.atan2(dy, dx))
-        center = (crop.shape[1] / 2.0, crop.shape[0] / 2.0)
-        rot_mat = cv2.getRotationMatrix2D(center, angle, 1.0)
-        crop = cv2.warpAffine(
-            crop,
-            rot_mat,
-            (crop.shape[1], crop.shape[0]),
-            flags=cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_REPLICATE,
-        )
-
     return cv2.resize(crop, output_size, interpolation=cv2.INTER_LINEAR)
 
 

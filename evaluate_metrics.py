@@ -32,10 +32,13 @@ def evaluate_leave_one_out(
 
     for s_idx, student in enumerate(students):
         embs = database[student]
+        if len(embs) < 2:
+            # Leave-One-Out requires at least 2 photos for a genuine comparison
+            continue
         for q_idx, query in enumerate(embs):
             # Genuine: max similarity to remaining photos of the same student
             other_same = [embs[k] for k in range(len(embs)) if k != q_idx]
-            gen_score = max((float(np.dot(query, e)) for e in other_same), default=0.0)
+            gen_score = max(float(np.dot(query, e)) for e in other_same)
             genuine_scores.append(gen_score)
 
             best_name = student
@@ -83,8 +86,8 @@ def evaluate_leave_one_out(
     thresholds = np.linspace(0.15, 0.75, 25)
     gen_arr = np.array(genuine_scores)
     imp_arr = np.array(impostor_scores)
-    frr_curve = [float(np.mean(gen_arr < t)) * 100.0 for t in thresholds]
-    far_curve = [float(np.mean(imp_arr >= t)) * 100.0 for t in thresholds]
+    frr_curve = [float(np.mean(gen_arr < t)) * 100.0 if gen_arr.size else 0.0 for t in thresholds]
+    far_curve = [float(np.mean(imp_arr >= t)) * 100.0 if imp_arr.size else 0.0 for t in thresholds]
 
     return {
         "students": students,

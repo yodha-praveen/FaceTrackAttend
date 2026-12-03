@@ -12,6 +12,7 @@ import streamlit as st
 import config
 from enroll import enroll_students, load_database
 from evaluate_metrics import generate_metric_charts
+from face_engine import FaceEngine
 from reports import (
     MIN_ATTENDANCE_PCT,
     day_csv_path,
@@ -22,6 +23,29 @@ from reports import (
 from track_attend import process_video
 
 config.ensure_directories()
+
+AGGREGATE_REPORT_NAMES = {
+    "week_1_attendance.csv",
+    "week_2_attendance.csv",
+    "combined_2weeks_attendance.csv",
+}
+
+
+@st.cache_resource(show_spinner="Loading ArcFace / detector models...")
+def _get_engine(detector_name: str) -> FaceEngine:
+    """Cache FaceEngine across Streamlit reruns to avoid reloading ONNX models."""
+    return FaceEngine(detector=detector_name)  # type: ignore[arg-type]
+
+
+@st.cache_data(show_spinner="Computing metrics and generating charts...")
+def _cached_metric_charts(
+    threshold_val: float,
+    embeddings_mtime: float,
+    report_mtimes: tuple[tuple[str, float], ...],
+) -> tuple[dict, dict[str, Path]]:
+    """Cache evaluation metrics & charts until embeddings, threshold, or reports change."""
+    _ = (embeddings_mtime, report_mtimes)
+    return generate_metric_charts(threshold=threshold_val)
 
 st.set_page_config(
     page_title="FaceTrackAttend",
@@ -95,14 +119,21 @@ with tab_enroll:
             accept_multiple_files=True,
         )
         if st.button("Save Uploaded Photos"):
-            if not student_name.strip():
-                st.error("Please enter a student name or roll number.")
+            clean_name = Path(student_name.strip()).name
+            if not clean_name or clean_name in {".", ".."}:
+                st.error("Please enter a valid student name or roll number.")
             elif not uploaded_photos:
                 st.error("Please select at least one photo.")
             else:
-                target_dir = config.ENROLLED_DIR / student_name.strip()
+                target_dir = config.ENROLLED_DIR / clean_name
                 target_dir.mkdir(parents=True, exist_ok=True)
-                for idx, file in enumerate(uploaded_photos, start=1):
+                existing_nums = [
+                    int(p.stem)
+                    for p in target_dir.iterdir()
+                    if p.is_file() and p.stem.isdigit()
+                ]
+                next_idx = max(existing_nums, default=0) + 1
+                for idx, file in enumerate(uploaded_photos, start=next_idx):
                     ext = Path(file.name).suffix or ".jpg"
                     (target_dir / f"{idx}{ext}").write_bytes(file.read())
                 st.success(f"Saved {len(uploaded_photos)} photos to {target_dir}")
@@ -118,7 +149,7 @@ with tab_enroll:
     if st.button("Run Enrollment (Extract ArcFace Embeddings)", type="primary"):
         with st.spinner("Extracting ArcFace embeddings..."):
             try:
-                summary = enroll_students(detector=detector)
+                summary = enroll_students(detector=detector, engine=_get_engine(detector))
                 st.success("Enrollment complete!")
                 st.dataframe(
                     pd.DataFrame.from_dict(summary, orient="index").reset_index().rename(
@@ -197,12 +228,14 @@ with tab_video:
                         recognition_interval=recognition_interval,
                         min_hits=min_hits,
                         progress_callback=on_progress,
+                        engine=_get_engine(detector),
                     )
                     progress_bar.progress(1.0, text=f"[{idx}/{len(targets)}] {vid.name} complete!")
+                    st.write(f"**Attendance — {vid.name}**")
+                    st.dataframe(df, use_container_width=True)
 
                 generate_all_reports()
                 st.success(f"Processed {len(targets)} video(s) and updated Week 1, Week 2 & Combined reports!")
-                st.dataframe(df, use_container_width=True)
 
 def _render_period_report(df: pd.DataFrame, csv_path: Path, period_label: str) -> None:
     """Display a weekly/combined report with <75% attendance alerts and row highlighting."""
@@ -256,12 +289,16 @@ with tab_results:
     )
 
     with sub_day:
-        processed_csvs = sorted(config.OUTPUT_DIR.glob("day_*_attendance.csv"))
+        processed_csvs = sorted(
+            p
+            for p in config.OUTPUT_DIR.glob("*_attendance.csv")
+            if p.name not in AGGREGATE_REPORT_NAMES
+        )
         if not processed_csvs:
-            st.info("No day videos processed yet. Run Tab 2 first.")
+            st.info("No videos processed yet. Run Tab 2 first.")
         else:
-            day_stems = [p.stem.replace("_attendance", "") for p in processed_csvs]
-            chosen_day = st.selectbox("Select Processed Day", options=day_stems)
+            day_stems = [p.stem.removesuffix("_attendance") for p in processed_csvs]
+            chosen_day = st.selectbox("Select Processed Video", options=day_stems)
             csv_file = day_csv_path(chosen_day)
             vid_file = day_video_path(chosen_day)
 
@@ -282,8 +319,25 @@ with tab_results:
                 cap = cv2.VideoCapture(str(vid_file))
                 total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                 fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+                fourcc_int = int(cap.get(cv2.CAP_PROP_FOURCC))
+                fourcc_str = "".join(chr((fourcc_int >> 8 * i) & 0xFF) for i in range(4)).strip()
+                is_browser_h264 = fourcc_str.lower() in {"avc1", "h264", "x264"}
 
-                if total_frames > 0:
+                use_frame_player = st.checkbox(
+                    "Use OpenCV Frame Player (enable if browser video doesn't play)",
+                    value=not is_browser_h264,
+                    key=f"frame_player_{chosen_day}",
+                )
+
+                if not use_frame_player:
+                    cap.release()
+                    st.video(vid_file.read_bytes(), format="video/mp4")
+                elif total_frames > 0:
+                    if not is_browser_h264:
+                        st.caption(
+                            f"Detected codec `{fourcc_str or 'mp4v'}` (not browser-native H.264) — "
+                            "using OpenCV frame player."
+                        )
                     play_key = f"is_playing_{chosen_day}"
                     if play_key not in st.session_state:
                         st.session_state[play_key] = False
@@ -346,8 +400,11 @@ with tab_results:
                                 caption=f"{chosen_day} — Frame {selected_frame}/{total_frames - 1}",
                                 use_container_width=True,
                             )
+                    cap.release()
+                else:
+                    cap.release()
+                    st.warning("Could not read frames from this video file.")
 
-                cap.release()
                 st.download_button(
                     f"Download {chosen_day} Annotated Video (.mp4)",
                     data=vid_file.read_bytes(),
@@ -395,7 +452,12 @@ with tab_metrics:
     if not config.EMBEDDINGS_PATH.exists():
         st.info("Please run Enrollment in Tab 1 first so embeddings.pkl exists.")
     else:
-        eval_res, chart_paths = generate_metric_charts(threshold=threshold)
+        emb_mtime = config.EMBEDDINGS_PATH.stat().st_mtime
+        rep_mtimes = tuple(
+            (p.name, p.stat().st_mtime)
+            for p in sorted(config.OUTPUT_DIR.glob("*_attendance.csv"))
+        )
+        eval_res, chart_paths = _cached_metric_charts(threshold, emb_mtime, rep_mtimes)
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Accuracy", f"{eval_res['accuracy']*100:.1f}%")

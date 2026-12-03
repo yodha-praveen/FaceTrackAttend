@@ -118,6 +118,7 @@ def process_video(
     min_hits: int = config.MIN_CONSECUTIVE_HITS,
     show_window: bool = False,
     progress_callback: Callable[[int, int], None] | None = None,
+    engine: FaceEngine | None = None,
 ) -> pd.DataFrame:
     """Process a classroom video, generate annotated output video, and return attendance DataFrame."""
     config.ensure_directories()
@@ -135,7 +136,9 @@ def process_video(
     output_video_path.parent.mkdir(parents=True, exist_ok=True)
     writer = _create_video_writer(output_video_path, fps, width, height)
 
-    engine = FaceEngine(detector=detector)
+    owns_engine = engine is None
+    if engine is None:
+        engine = FaceEngine(detector=detector)
     tracker = FaceTracker(
         iou_threshold=config.IOU_MATCH_THRESHOLD,
         max_lost=config.MAX_TRACK_LOST_FRAMES,
@@ -177,6 +180,7 @@ def process_video(
                 for track in active_tracks:
                     should_recognize = (
                         track.label == "Unknown"
+                        or track.consecutive_hits < min_hits
                         or processed_steps % recognition_interval == 0
                     )
                     if not should_recognize:
@@ -212,18 +216,28 @@ def process_video(
             writer.write(annotated)
 
             if show_window:
-                cv2.imshow("FaceTrackAttend", annotated)
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    break
+                try:
+                    cv2.imshow("FaceTrackAttend", annotated)
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        break
+                except cv2.error as exc:
+                    raise RuntimeError(
+                        "OpenCV GUI is not available (opencv-python-headless is installed). "
+                        "Install 'opencv-python' or omit --show."
+                    ) from exc
 
             if progress_callback is not None and total_frames > 0:
                 progress_callback(frame_idx, total_frames)
     finally:
         cap.release()
         writer.release()
-        engine.close()
+        if owns_engine:
+            engine.close()
         if show_window:
-            cv2.destroyAllWindows()
+            try:
+                cv2.destroyAllWindows()
+            except cv2.error:
+                pass
 
     df = pd.DataFrame(list(attendance_records.values()))
     output_csv_path.parent.mkdir(parents=True, exist_ok=True)

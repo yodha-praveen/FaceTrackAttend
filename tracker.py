@@ -57,6 +57,8 @@ class TrackedFace:
             self.consecutive_hits += 1
         elif name == "Unknown":
             self.consecutive_hits = max(0, self.consecutive_hits - 1)
+        else:
+            self.consecutive_hits = 0
 
 
 class FaceTracker:

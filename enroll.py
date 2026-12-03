@@ -17,10 +17,11 @@ def enroll_students(
     enrolled_dir: Path = config.ENROLLED_DIR,
     output_path: Path = config.EMBEDDINGS_PATH,
     detector: DetectorType = config.DEFAULT_DETECTOR,
+    engine: FaceEngine | None = None,
 ) -> dict[str, dict]:
     """Scan student folders, extract ArcFace embeddings, and save to pickle.
 
-    Returns a summary dict per student: {"images": int, "enrolled": int}.
+    Returns a summary dict per student: {"total_images": int, "enrolled_faces": int}.
     """
     config.ensure_directories()
 
@@ -34,7 +35,9 @@ def enroll_students(
             "Create one folder per student (e.g., data/enrolled/Rahul/) with 5 photos inside."
         )
 
-    engine = FaceEngine(detector=detector)
+    owns_engine = engine is None
+    if engine is None:
+        engine = FaceEngine(detector=detector)
     database: dict[str, list[np.ndarray]] = {}
     summary: dict[str, dict] = {}
 
@@ -73,7 +76,8 @@ def enroll_students(
                 "enrolled_faces": len(embeddings),
             }
     finally:
-        engine.close()
+        if owns_engine:
+            engine.close()
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "wb") as f:
